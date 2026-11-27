@@ -222,6 +222,21 @@ const InvoiceSchema = new Schema({
     gsjxAmountInWords: {
         type: String
     },
+    // NGN equivalents for FCMB breakdown
+    wibmoAmountNGN: {
+        type: Number,
+        set: (value) => value ? parseFloat(value.toFixed(3)) : null
+    },
+    wibmoAmountNGNInWords: {
+        type: String
+    },
+    gsjxAmountNGN: {
+        type: Number,
+        set: (value) => value ? parseFloat(value.toFixed(3)) : null
+    },
+    gsjxAmountNGNInWords: {
+        type: String
+    },
     createdBy: {
         type: String,
         required: [true, 'Invoice Created By is required']
@@ -237,10 +252,8 @@ const InvoiceSchema = new Schema({
 });
 
 // ============================================================
-// INDEX DEFINITIONS (Removed duplicates)
+// INDEX DEFINITIONS
 // ============================================================
-// Only use schema.index() method, NOT both index: true and schema.index()
-
 InvoiceSchema.index({ invoiceNo: 1 }, { unique: true });
 InvoiceSchema.index({ clientId: 1 });
 InvoiceSchema.index({ status: 1 });
@@ -256,13 +269,23 @@ InvoiceSchema.index({ clientId: 1, transactionDate: -1 });
 InvoiceSchema.index({ status: 1, transactionDueDate: 1 });
 
 // ============================================================
-// PRE-SAVE MIDDLEWARE
+// PRE-SAVE MIDDLEWARE  — FIXED
+// ============================================================
+// PROBLEM (original): The hook unconditionally overwrote transactionDueDate
+// on EVERY save (create AND update), discarding whatever the frontend sent
+// and always replacing it with transactionDate + 14 days.
+//
+// FIX: Only auto-set when this is a brand-new document AND no due date
+// was supplied. For updates, the stored value is left untouched so the
+// user's chosen due date (7 days, 14 days, or custom) is preserved.
+// Default fallback changed from 14 → 7 days to match the UI default.
 // ============================================================
 InvoiceSchema.pre('save', function (next) {
-    // Set transaction due date to 14 days after transaction date
-    if (this.transactionDate) {
-        this.transactionDueDate = new Date(this.transactionDate);
-        this.transactionDueDate.setDate(this.transactionDueDate.getDate() + 14);
+    // Auto-compute due date ONLY for new invoices with no due date supplied
+    if (this.isNew && this.transactionDate && !this.transactionDueDate) {
+        const due = new Date(this.transactionDate);
+        due.setDate(due.getDate() + 7);   // default fallback: +7 days
+        this.transactionDueDate = due;
     }
 
     // Update amountDue based on status
@@ -278,9 +301,6 @@ InvoiceSchema.pre('save', function (next) {
 // ============================================================
 // INSTANCE METHODS
 // ============================================================
-/**
- * Mark invoice as paid
- */
 InvoiceSchema.methods.markAsPaid = function (paymentAmount, paymentDate) {
     this.status = 'paid';
     this.amountPaid = paymentAmount;
@@ -289,9 +309,6 @@ InvoiceSchema.methods.markAsPaid = function (paymentAmount, paymentDate) {
     return this.save();
 };
 
-/**
- * Mark invoice as overdue
- */
 InvoiceSchema.methods.markAsOverdue = function () {
     if (this.status !== 'paid') {
         this.status = 'overdue';
@@ -299,16 +316,10 @@ InvoiceSchema.methods.markAsOverdue = function () {
     return this.save();
 };
 
-/**
- * Calculate remaining balance
- */
 InvoiceSchema.methods.getRemainingBalance = function () {
     return this.totalInvoiceFeePlusVat_ngn - this.amountPaid;
 };
 
-/**
- * Check if invoice is overdue
- */
 InvoiceSchema.methods.isOverdue = function () {
     if (this.status === 'paid') {
         return false;
@@ -319,9 +330,6 @@ InvoiceSchema.methods.isOverdue = function () {
 // ============================================================
 // STATIC METHODS
 // ============================================================
-/**
- * Find all overdue invoices and mark them
- */
 InvoiceSchema.statics.markOverdueInvoices = async function () {
     const overdueInvoices = await this.find({
         status: { $ne: 'paid' },
@@ -338,13 +346,10 @@ InvoiceSchema.statics.markOverdueInvoices = async function () {
     return overdueInvoices.length;
 };
 
-/**
- * Get invoice summary for a client
- */
 InvoiceSchema.statics.getClientSummary = async function (clientId) {
     const summary = await this.aggregate([
         {
-            $match: { clientId: mongoose.Types.ObjectId(clientId) }
+            $match: { clientId: new mongoose.Types.ObjectId(clientId) }
         },
         {
             $group: {
@@ -366,9 +371,6 @@ InvoiceSchema.statics.getClientSummary = async function (clientId) {
     return summary[0] || null;
 };
 
-/**
- * Get invoices by status
- */
 InvoiceSchema.statics.getByStatus = async function (status, limit = 50) {
     return this.find({ status })
         .sort({ transactionDate: -1 })
@@ -376,9 +378,6 @@ InvoiceSchema.statics.getByStatus = async function (status, limit = 50) {
         .populate('clientId');
 };
 
-/**
- * Get invoices due within N days
- */
 InvoiceSchema.statics.getDueWithinDays = async function (days = 7) {
     const dueDate = new Date();
     dueDate.setDate(dueDate.getDate() + days);
