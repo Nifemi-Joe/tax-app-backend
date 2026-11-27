@@ -450,20 +450,25 @@
             <p><strong>Invoice Ref:</strong> <%= invoiceNo %></p>
         </div>
         <div>
-            <p><strong>Due Date:</strong> <%= transactionDueDate %></p>
+            <p><strong>Due Date:</strong> <%= new Date(data.transactionDueDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %></p>
         </div>
     </div>
 
     <!-- Section A: Authentication Fee -->
     <% if (data.service1 && data.service1.transactions && data.service1.transactions[0] && data.service1.transactions[0].description) { %>
-    <div class="section-header">
-        A - AUTHENTICATION FEE FOR PERIOD:
-        <%= new Date(data.startDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
-        –
-        <%= new Date(data.endDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
-    </div>
-    <table>
-        <thead>
+        <div class="section-header">
+            A - AUTHENTICATION FEE FOR
+            <% if (data.period === "one-off") { %>
+                <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+            <% } else { %>
+                PERIOD:
+                <%= new Date(data.startDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+                –
+                <%= new Date(data.endDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+            <% } %>
+        </div>
+        <table>
+            <thead>
             <tr>
                 <th>Description</th>
                 <th>Volume</th>
@@ -473,21 +478,21 @@
                     <th>Total Fee (₦)</th>
                 <% } %>
             </tr>
-        </thead>
-        <tbody>
+            </thead>
+            <tbody>
             <% data.service1.transactions.forEach(function(t) { %>
-            <tr class="row-border">
-                <td><%= t.description %></td>
-                <td><%= t.volume.toLocaleString() %></td>
-                <td><%= t.unitfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <td><%= t.totalfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <% if (data.currency !== 'NGN' && data.includeNairaAmount) { %>
-                    <td><%= t.totalfee_ngn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <% } %>
-            </tr>
+                <tr class="row-border">
+                    <td><%= t.description %></td>
+                    <td><%= t.volume.toLocaleString() %></td>
+                    <td><%= t.unitfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <td><%= t.totalfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <% if (data.currency !== 'NGN' && data.includeNairaAmount) { %>
+                        <td><%= t.totalfee_ngn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <% } %>
+                </tr>
             <% }) %>
-        </tbody>
-        <tfoot>
+            </tbody>
+            <tfoot>
             <tr>
                 <td colspan="3"><em>Sub-Total – A</em></td>
                 <td><%= data.service1.serviceTotalFeeUsd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
@@ -495,20 +500,25 @@
                     <td><%= data.service1.serviceTotalFeeNgn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
                 <% } %>
             </tr>
-        </tfoot>
-    </table>
+            </tfoot>
+        </table>
     <% } %>
 
     <!-- Section B: Monthly Hosting Fee -->
     <% if (data.service2 && data.service2.transactions && data.service2.transactions[0] && data.service2.transactions[0].description) { %>
-    <div class="section-header" style="margin-top:12px;">
-        B - MONTHLY HOSTING FEE FOR PERIOD:
-        <%= new Date(data.startDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
-        –
-        <%= new Date(data.endDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
-    </div>
-    <table>
-        <thead>
+        <div class="section-header" style="margin-top:12px;">
+            B - <%= data.period === "one-off" ? "ONE-OFF" : "MONTHLY" %> HOSTING FEE FOR
+            <% if (data.period === "one-off") { %>
+                <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+            <% } else { %>
+                PERIOD:
+                <%= new Date(data.startDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+                –
+                <%= new Date(data.endDate).toLocaleDateString("en-US", { year:"numeric", month:"long", day:"numeric" }) %>
+            <% } %>
+        </div>
+        <table>
+            <thead>
             <tr>
                 <th>Description</th>
                 <th>Volume</th>
@@ -518,21 +528,21 @@
                     <th>Total Fee (₦)</th>
                 <% } %>
             </tr>
-        </thead>
-        <tbody>
+            </thead>
+            <tbody>
             <% data.service2.transactions.forEach(function(t) { %>
-            <tr class="row-border">
-                <td><%= t.description %></td>
-                <td><%= t.volume.toLocaleString() %></td>
-                <td><%= t.unitfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <td><%= t.totalfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <% if (data.currency !== 'NGN' && data.includeNairaAmount) { %>
-                    <td><%= t.totalfee_ngn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-                <% } %>
-            </tr>
+                <tr class="row-border">
+                    <td><%= t.description %></td>
+                    <td><%= t.volume.toLocaleString() %></td>
+                    <td><%= t.unitfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <td><%= t.totalfee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <% if (data.currency !== 'NGN' && data.includeNairaAmount) { %>
+                        <td><%= t.totalfee_ngn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+                    <% } %>
+                </tr>
             <% }) %>
-        </tbody>
-        <tfoot>
+            </tbody>
+            <tfoot>
             <tr>
                 <td colspan="3"><em>Sub-Total – B</em></td>
                 <td><%= data.service2.serviceTotalFeeUsd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
@@ -540,31 +550,31 @@
                     <td><%= data.service2.serviceTotalFeeNgn.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
                 <% } %>
             </tr>
-        </tfoot>
-    </table>
+            </tfoot>
+        </table>
     <% } %>
 
     <!-- Totals -->
     <table class="totals-table" style="margin-top:6px;">
         <tbody>
-            <tr>
-                <td>TOTAL FEE (A+B)</td>
-                <td><%= data.totalInvoiceFee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
-            </tr>
-            <% if (data.taxOption) { %>
+        <tr>
+            <td>TOTAL FEE (A+B)</td>
+            <td><%= data.totalInvoiceFee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
+        </tr>
+        <% if (data.taxOption) { %>
             <tr>
                 <td>VAT</td>
                 <td><%= ((data.vat / 100) * data.totalInvoiceFee_usd).toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %></td>
             </tr>
-            <% } %>
-            <tr class="grand-total">
-                <td>GRAND TOTAL in <%= data.currency %></td>
-                <td>
-                    <%= data.taxOption
+        <% } %>
+        <tr class="grand-total">
+            <td>GRAND TOTAL in <%= data.currency %></td>
+            <td>
+                <%= data.taxOption
                         ? data.totalInvoiceFeePlusVat_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3})
                         : data.totalInvoiceFee_usd.toLocaleString(undefined, {minimumFractionDigits:3, maximumFractionDigits:3}) %>
-                </td>
-            </tr>
+            </td>
+        </tr>
         </tbody>
     </table>
 
