@@ -283,7 +283,7 @@ const generateEmailRejectedContent = (role, invoiceData, client) => {
               <li><strong>Client:</strong> ${client.name}</li>
               <li><strong>Amount Due:</strong> ${invoiceData.currency === 'NGN' ? formatCurrency(invoiceData.amountDue , 'NGN') : formatCurrency(invoiceData.totalInvoiceFeePlusVat_usd , 'USD')}</li>
               <li><strong>Currency:</strong> ${invoiceData.currency}</li>
-              <li><strong>Due Date:</strong> ${invoiceData.transactionDueDate}</li>
+              <li><strong>Due Date:</strong> ${new Date(invoiceData.transactionDueDate).toLocaleDateString()}</li>
             </ul>
 
             <h3>Reason for Rejection:</h3>
@@ -575,7 +575,7 @@ exports.createInvoice = asyncHandler(async (req, res) => {
         contentType: "application/pdf"
     };
 
-    // Send email to client
+    // Send email to logged-in user (internal only — client emails disabled)
     emailService.sendEmail(user.email, 'Invoice Created', emailContentClient, "", [attachment]);
 
     res.status(201).json({
@@ -594,21 +594,23 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
     try {
         const { id } = req.params;
 
+        // Validate ID before hitting the DB
+        if (!mongoose.Types.ObjectId.isValid(id)) {
+            return res.status(400).json({ success: false, responseCode: "22", responseMessage: 'Invalid invoice ID' });
+        }
+
         const updatedInvoice = await Revenue.findByIdAndUpdate(id, req.body, {
             new: true,
             runValidators: true,
         });
         console.log(updatedInvoice);
 
-        const existingClient = await Client.findById(updatedInvoice.clientId);
-        const user = await User.findById(req.user._id);
-
-        if (!mongoose.Types.ObjectId.isValid(id)) {
-            return res.status(400).json({ success: false, responseCode: "22", responseMessage: 'Invalid invoice ID' });
-        }
         if (!updatedInvoice) {
             return res.status(404).json({ success: false, responseCode: "22", responseMessage: 'Invoice not found' });
         }
+
+        const existingClient = await Client.findById(updatedInvoice.clientId);
+        const user = await User.findById(req.user._id);
 
         if (updatedInvoice.status === "rejected") {
             const backofficeEmails = await User.find({ role: { $in: ['frontOffice', 'admin', 'superadmin'] } });
@@ -632,7 +634,7 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
 
         updatedInvoice.totalInvoiceFeePlusVat_ngn = totalInvoiceFeePlusVat_ngn;
         updatedInvoice.totalInvoiceFeePlusVat_usd = totalInvoiceFeePlusVat_usd;
-        updatedInvoice.save();
+        await updatedInvoice.save();
 
         const existingAccount = await Account.findOne({ _id: existingClient.account });
 
@@ -641,13 +643,18 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
         console.log(`[updateInvoice] Using template: ${templateName} for bank: ${existingAccount?.bankName}, templateType: ${updatedInvoice.templateType}`);
 
         // ── Build PDF payload ────────────────────────────────────────────────
+        const updatedInvoiceData = {
+            ...updatedInvoice.toObject(),
+            totalInvoiceFeePlusVat_ngn,
+            totalInvoiceFeePlusVat_usd,
+        };
         const pdfPayload = {
             invoiceType: updatedInvoice.invoiceType,
             transactionDate: updatedInvoice.transactionDate.toLocaleDateString(),
             invoiceNo: updatedInvoice.invoiceNo,
             transactionDueDate: new Date(updatedInvoice.transactionDueDate).toLocaleDateString(),
             currency: updatedInvoice.currency,
-            data: updatedInvoice,
+            data: updatedInvoiceData,
             phone: existingClient.phone,
             name: existingClient.name,
             clientname: existingClient.name,
@@ -686,10 +693,7 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
             if (whtRecord) { whtRecord.status = "paid"; await whtRecord.save(); }
 
             const emailContentClient = generateCompleteEmailContent('client', updatedInvoice, existingClient);
-            await emailService.sendEmail(existingClient.email, 'Payment - Acknowledgement', emailContentClient, "", [attachment]);
-            existingClient.email.forEach((person) => {
-                emailService.sendEmail(person, 'Payment - Acknowledgement', emailContentClient, "", [attachment]);
-            });
+            // Client emails disabled — internal only
             emailService.sendEmail(user.email, 'Payment - Acknowledgement', emailContentClient, "", [attachment]);
 
             const backofficeEmails = await User.find({ role: { $in: ['admin', 'backoffice', "superadmin"] } });
@@ -706,10 +710,7 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
                 responseData: updatedInvoice
             });
         } else if (updatedInvoice.status === "approved") {
-            const emailContentClients = generateEmailContent('client', updatedInvoice, existingClient);
-            existingClient.email.forEach((person) => {
-                emailService.sendEmail(person, 'Invoice Created', emailContentClients, "", [attachment]);
-            });
+            // Client emails disabled — internal only
             const emailContentClientss = generateEmailContent('admin', updatedInvoice, existingClient);
             await emailService.sendEmail(user.email, 'Invoice Approved', emailContentClientss, "", [attachment]);
 
@@ -719,10 +720,7 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
                 emailService.sendEmail(user.email, 'Invoice Approved', emailContentAdmin, "", [attachment]);
             });
         } else {
-            const emailContentClient = generateUpdateEmailContent('client', updatedInvoice, existingClient);
-            existingClient.email.forEach((person) => {
-                emailService.sendEmail(person, 'Invoice Updated', emailContentClient, "", [attachment]);
-            });
+            // Client emails disabled — internal only
             const backofficeEmails = await User.find({ role: { $in: ['admin', 'backoffice', "superadmin"] } });
             backofficeEmails.forEach(user => {
                 const emailContentAdmin = generateUpdateEmailContent('admin', updatedInvoice, existingClient);
@@ -946,15 +944,18 @@ exports.softDelete = asyncHandler(async (req, res) => {
 
     const existingClient = await Client.findById(revenue.clientId);
     const user = await User.findById(req.user._id);
-    await logAction(req.user._id, user.name || user.firstname + " " + user.lastname, 'deleted_invoice', "Revenue Management", `Deleted invoice for client ${existingClient.name} by ${user.email}`, req.body.ip);
+    if (user) {
+        const clientName = existingClient?.name || revenue.clientId;
+        await logAction(req.user._id, user.name || user.firstname + " " + user.lastname, 'deleted_invoice', "Revenue Management", `Deleted invoice for client ${clientName} by ${user.email}`, req.body.ip);
+    }
 });
 
 
 exports.deleteInvoice = async (req, res) => {
     try {
         const deletedInvoice = await Revenue.findByIdAndDelete(req.params.id);
-        await recalculateClientTotals(deletedInvoice.clientId);
         if (!deletedInvoice) return res.status(404).json({ message: 'Invoice not found' });
+        await recalculateClientTotals(deletedInvoice.clientId);
         res.status(200).json({ message: 'Invoice deleted successfully' });
     } catch (error) {
         res.status(500).json({ error: error.message });
