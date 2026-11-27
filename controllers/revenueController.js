@@ -548,7 +548,7 @@ exports.createInvoice = asyncHandler(async (req, res) => {
         invoiceType,
         transactionDate: formatDate,
         invoiceNo,
-        transactionDueDate: newDate.toLocaleDateString(),
+        transactionDueDate: new Date(invoiceData.transactionDueDate).toLocaleDateString(),
         currency: savedInvoice.currency,
         data: combinedObj,
         accountName: existingAccount.accountName,
@@ -623,9 +623,6 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
             });
         }
 
-        let newDate = new Date(updatedInvoice.transactionDate);
-        newDate.setDate(newDate.getDate() + 14);
-
         const totalInvoiceFeePlusVat_usd = updatedInvoice.taxOption
             ? updatedInvoice.totalInvoiceFee_usd + (updatedInvoice.totalInvoiceFee_usd * updatedInvoice.vat / 100)
             : updatedInvoice.totalInvoiceFee_usd;
@@ -648,7 +645,7 @@ exports.updateInvoice = asyncHandler(async (req, res, next) => {
             invoiceType: updatedInvoice.invoiceType,
             transactionDate: updatedInvoice.transactionDate.toLocaleDateString(),
             invoiceNo: updatedInvoice.invoiceNo,
-            transactionDueDate: newDate.toLocaleDateString(),
+            transactionDueDate: new Date(updatedInvoice.transactionDueDate).toLocaleDateString(),
             currency: updatedInvoice.currency,
             data: updatedInvoice,
             phone: existingClient.phone,
@@ -805,10 +802,6 @@ exports.downloadInvoice = asyncHandler(async (req, res, next) => {
         const templateName = resolveTemplate(invoice.invoiceType, existingAccount?.bankName || "", invoice.templateType || "");
         console.log(`[downloadInvoice] Using template: ${templateName} for bank: ${existingAccount?.bankName}, templateType: ${invoice.templateType}`);
 
-        // Calculate due date (14 days from transaction date)
-        let newDate = new Date(invoice.transactionDate);
-        newDate.setDate(newDate.getDate() + 14);
-
         const totalInvoiceFeePlusVat_usd = invoice.taxOption
             ? invoice.totalInvoiceFee_usd + (invoice.totalInvoiceFee_usd * invoice.vat / 100)
             : invoice.totalInvoiceFee_usd;
@@ -829,7 +822,7 @@ exports.downloadInvoice = asyncHandler(async (req, res, next) => {
             invoiceType: invoice.invoiceType,
             transactionDate: invoice.transactionDate.toLocaleDateString(),
             invoiceNo: invoice.invoiceNo,
-            transactionDueDate: newDate.toLocaleDateString(),
+            transactionDueDate: new Date(invoice.transactionDueDate).toLocaleDateString(),
             currency: invoice.currency,
             data: updatedInvoiceData,
             phone: existingClient.phone,
