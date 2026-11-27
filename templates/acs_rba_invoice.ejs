@@ -427,23 +427,21 @@
                 <h3><span>Issue Date: </span><%= transactionDate %></h3>
                 <h3><span>Invoice Ref: </span><%= invoiceNo %></h3>
             </div>
-            <h3><span>Due Date: </span><%= data.endDate %></h3>
+            <h3><span>Due Date: </span><%= new Date(data.transactionDueDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %></h3>
         </div>
 
         <div class="invoice-container">
             <div class="table-container">
-                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service1.transactions[0].description) { %>
-                    <div class="table-header periodDisplay">AUTHENTICATION FEES FOR PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %></div>
+                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service1.transactions[0].description) { %>
+                    <div class="table-header periodDisplay">AUTHENTICATION FEES FOR
+                        <% if (data.period === "one-off") { %>
+                            <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } else { %>
+                            PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } %>
+                    </div>
                 <% }%>
-                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service1.transactions[0].description) { %>
+                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service1.transactions[0].description) { %>
                     <table class="w-full table">
                         <thead>
                         <tr>
@@ -482,16 +480,14 @@
                 <% }%>
             </div>
             <div class="table-container">
-                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service2.transactions[0].description) { %>
-                    <div class="table-header periodDisplay"><%= data.period %> HOSTING FEE FOR PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %></div>
+                <% if ((data.invoiceType === "ACS_RBA" || data.invoiceType === "RBA_ACS" || data.invoiceType === "ACS_RENTAL" || data.invoiceType === "RBA_RENTAL") && data.service2.transactions[0].description) { %>
+                    <div class="table-header periodDisplay"><%= data.period === "one-off" ? "ONE-OFF" : (data.period || "MONTHLY").toUpperCase() %> HOSTING FEE FOR
+                        <% if (data.period === "one-off") { %>
+                            <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } else { %>
+                            PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } %>
+                    </div>
 
                     <table class="w-full table">
                         <thead>
@@ -532,15 +528,13 @@
             </div>
             <div class="table-container">
                 <% if (data.invoiceType === "OUTSOURCING" || data.invoiceType === "CONSULTATION" || data.invoiceType === "TRAINING" || data.invoiceType === "LICENSE") { %>
-                    <div class="table-header periodDisplay">MONTHLY <% data.invoiceType %> FOR PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %></div>
+                    <div class="table-header periodDisplay"><%= data.period === "one-off" ? "ONE-OFF" : "MONTHLY" %> <%= data.invoiceType %> FOR
+                        <% if (data.period === "one-off") { %>
+                            <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } else { %>
+                            PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } %>
+                    </div>
 
                     <table class="w-full table">
                         <thead>
@@ -583,15 +577,13 @@
             <!-- Add OTHER_INVOICES type -->
             <div class="table-container">
                 <% if (data.invoiceType === "OTHER_INVOICES" && data.otherInvoiceServices && data.otherInvoiceServices.length > 0) { %>
-                    <div class="table-header periodDisplay">INVOICE FOR PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", {
-                            year: "numeric",
-                            month: "long",
-                            day: "numeric",
-                        }) %></div>
+                    <div class="table-header periodDisplay">INVOICE FOR
+                        <% if (data.period === "one-off") { %>
+                            <%= new Date(data.transactionDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } else { %>
+                            PERIOD: <%= new Date(data.startDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %> - <%= new Date(data.endDate).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" }) %>
+                        <% } %>
+                    </div>
 
                     <table class="w-full table">
                         <thead>
