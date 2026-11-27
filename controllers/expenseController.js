@@ -4,6 +4,7 @@ const asyncHandler = require('express-async-handler');
 const { check, validationResult } = require('express-validator');
 const User = require("../models/User");
 const logAction = require("../utils/auditLogger");
+const mongoose = require('mongoose');
 
 const getBase64FileSize = (base64String) => {
     if (!base64String) return 0;
@@ -30,7 +31,7 @@ const calculateWHTValues = (transactionAmount, whtRate = 5, vatRate = 7.5) => {
 };
 
 // @desc Create a new expense
-// @route POST /api/expenses/create
+// @route POST /api/expenses/create  (also mounted at POST /api/expenses/)
 // @access Private
 exports.createExpense = asyncHandler(async (req, res) => {
     await check('amount', 'Amount must be a positive number').isFloat({ min: 0 }).run(req);
@@ -123,7 +124,6 @@ exports.createExpense = asyncHandler(async (req, res) => {
                     const vRate = parseFloat(vatRate) || 7.5;
                     const amount = parseFloat(expense.amount) || 0;
 
-                    // Calculate values for WHT record
                     const whtValues = calculateWHTValues(amount, wRate, vRate);
 
                     whtRecord = await WHT.create({
@@ -152,17 +152,19 @@ exports.createExpense = asyncHandler(async (req, res) => {
                 }
             }
 
+            // FIX: null-guard user lookup before audit log
             const user = await User.findById(req.user._id);
-            await logAction(
-                req.user._id,
-                user.name || `${user.firstname} ${user.lastname}`,
-                'created_expense',
-                "Expense Management",
-                `Created expense ${expense.description} by ${user.email}${enableWHT ? ` with WHT for ${companyName}` : ''}`,
-                req.body.ip || req.ip
-            );
+            if (user) {
+                await logAction(
+                    req.user._id,
+                    user.name || `${user.firstname} ${user.lastname}`,
+                    'created_expense',
+                    "Expense Management",
+                    `Created expense ${expense.description} by ${user.email}${enableWHT ? ` with WHT for ${companyName}` : ''}`,
+                    req.body.ip || req.ip
+                );
+            }
 
-            // Prepare response data with WHT info
             const responseData = {
                 ...expense.toObject(),
                 whtData: enableWHT ? {
@@ -202,6 +204,14 @@ exports.createExpense = asyncHandler(async (req, res) => {
 // @route PUT /api/expenses/update/:id
 // @access Private
 exports.updateExpense = asyncHandler(async (req, res) => {
+    // FIX: validate ObjectId before querying to avoid CastError crash
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({
+            responseCode: "24",
+            responseMessage: 'Invalid expense ID'
+        });
+    }
+
     const expense = await Expense.findById(req.params.id);
 
     if (!expense) {
@@ -256,11 +266,18 @@ exports.updateExpense = asyncHandler(async (req, res) => {
         runValidators: true,
     });
 
+    // FIX: guard against null result (race condition: deleted between findById and update)
+    if (!updatedExpense) {
+        return res.status(404).json({
+            responseCode: "24",
+            responseMessage: 'Expense not found during update'
+        });
+    }
+
     // Handle WHT record update
     let whtRecord = null;
 
     try {
-        // Find existing WHT record
         const existingWHT = await WHT.findOne({
             sourceId: expense._id,
             sourceType: 'expense',
@@ -274,7 +291,6 @@ exports.updateExpense = asyncHandler(async (req, res) => {
             const whtValues = calculateWHTValues(amount, wRate, vRate);
 
             if (existingWHT) {
-                // Update existing WHT record
                 whtRecord = await WHT.findByIdAndUpdate(existingWHT._id, {
                     transDate: updatedExpense.date,
                     companyName: companyName || updatedExpense.description || 'N/A',
@@ -288,7 +304,6 @@ exports.updateExpense = asyncHandler(async (req, res) => {
                     updatedBy: req.user._id
                 }, { new: true, runValidators: true });
             } else {
-                // Create new WHT record
                 const whtId = await generateWHTId();
                 whtRecord = await WHT.create({
                     whtId,
@@ -320,17 +335,19 @@ exports.updateExpense = asyncHandler(async (req, res) => {
         console.error('Error updating WHT record:', whtError);
     }
 
+    // FIX: null-guard user lookup before audit log
     const user = await User.findById(req.user._id);
-    await logAction(
-        req.user._id,
-        user.name || `${user.firstname} ${user.lastname}`,
-        'updated_expense',
-        "Expense Management",
-        `Updated expense ${expense.description} by ${user.email}${enableWHT ? ` with WHT for ${companyName}` : ''}`,
-        req.body.ip || req.ip
-    );
+    if (user) {
+        await logAction(
+            req.user._id,
+            user.name || `${user.firstname} ${user.lastname}`,
+            'updated_expense',
+            "Expense Management",
+            `Updated expense ${expense.description} by ${user.email}${enableWHT ? ` with WHT for ${companyName}` : ''}`,
+            req.body.ip || req.ip
+        );
+    }
 
-    // Prepare response data with WHT info
     const responseData = {
         ...updatedExpense.toObject(),
         whtData: enableWHT ? {
@@ -360,7 +377,6 @@ exports.getAllExpenses = asyncHandler(async (req, res) => {
     const expenses = await Expense.find({ status: { $ne: 'deleted' } }).lean();
 
     if (expenses && expenses.length > 0) {
-        // Fetch WHT data for each expense
         const expenseIds = expenses.map(e => e._id);
         const whtRecords = await WHT.find({
             sourceId: { $in: expenseIds },
@@ -368,13 +384,11 @@ exports.getAllExpenses = asyncHandler(async (req, res) => {
             status: { $ne: 'deleted' }
         }).lean();
 
-        // Create a map for quick lookup
         const whtMap = {};
         whtRecords.forEach(wht => {
             whtMap[wht.sourceId.toString()] = wht;
         });
 
-        // Attach WHT data to expenses
         const expensesWithWHT = expenses.map(expense => {
             const whtRecord = whtMap[expense._id.toString()];
             return {
@@ -412,6 +426,14 @@ exports.getAllExpenses = asyncHandler(async (req, res) => {
 // @route GET /api/expenses/read-by-id/:id
 // @access Private
 exports.printExpense = asyncHandler(async (req, res) => {
+    // FIX: validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({
+            responseCode: "24",
+            responseMessage: 'Invalid expense ID'
+        });
+    }
+
     const expense = await Expense.findById(req.params.id);
 
     if (!expense) {
@@ -421,7 +443,6 @@ exports.printExpense = asyncHandler(async (req, res) => {
         });
     }
 
-    // Get associated WHT data
     const whtData = await WHT.findOne({
         sourceId: expense._id,
         sourceType: 'expense',
@@ -473,7 +494,6 @@ exports.spoolExpenses = asyncHandler(async (req, res) => {
 
     const expenses = await Expense.find(query).lean();
 
-    // Get WHT data for expenses with WHT enabled
     const expenseIds = expenses.filter(e => e.enableWHT).map(e => e._id);
     const whtRecords = await WHT.find({
         sourceId: { $in: expenseIds },
@@ -552,7 +572,6 @@ exports.getExpensesWithWHT = asyncHandler(async (req, res) => {
             };
         });
 
-        // Calculate totals
         const totals = expensesWithWHT.reduce((acc, expense) => {
             acc.totalAmount += expense.amount || 0;
             acc.totalWHT += expense.whtAmount || 0;
@@ -609,7 +628,6 @@ exports.getExpenseWHTSummary = asyncHandler(async (req, res) => {
         status: { $ne: 'deleted' }
     };
 
-    // Add date filters
     if (year || month) {
         matchQuery.date = {};
         if (year) {
@@ -640,7 +658,6 @@ exports.getExpenseWHTSummary = asyncHandler(async (req, res) => {
         }
     ]);
 
-    // Get breakdown by company
     const companyBreakdown = await Expense.aggregate([
         { $match: matchQuery },
         {
@@ -656,7 +673,6 @@ exports.getExpenseWHTSummary = asyncHandler(async (req, res) => {
         { $sort: { totalAmount: -1 } }
     ]);
 
-    // Get monthly breakdown
     const monthlyBreakdown = await Expense.aggregate([
         { $match: matchQuery },
         {
@@ -716,6 +732,14 @@ exports.getExpenseWHTSummary = asyncHandler(async (req, res) => {
 // @route GET /api/expenses/track/:id
 // @access Private
 exports.trackExpense = asyncHandler(async (req, res) => {
+    // FIX: validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({
+            responseCode: "24",
+            responseMessage: 'Invalid expense ID'
+        });
+    }
+
     const expense = await Expense.findById(req.params.id);
 
     if (!expense) {
@@ -757,6 +781,14 @@ exports.trackExpense = asyncHandler(async (req, res) => {
 // @route PUT /api/expenses/disburse/:id
 // @access Private
 exports.disburseExpense = asyncHandler(async (req, res) => {
+    // FIX: validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({
+            responseCode: "24",
+            responseMessage: 'Invalid expense ID'
+        });
+    }
+
     const expense = await Expense.findById(req.params.id);
 
     if (!expense) {
@@ -785,6 +817,19 @@ exports.disburseExpense = asyncHandler(async (req, res) => {
         { status: 'paid', updatedBy: req.user._id }
     );
 
+    // FIX: added missing audit log for disburse action
+    const user = await User.findById(req.user._id);
+    if (user) {
+        await logAction(
+            req.user._id,
+            user.name || `${user.firstname} ${user.lastname}`,
+            'disbursed_expense',
+            "Expense Management",
+            `Disbursed expense ${expense.description} by ${user.email}`,
+            req.body.ip || req.ip
+        );
+    }
+
     res.status(200).json({
         responseCode: "00",
         responseMessage: 'Expense disbursed successfully',
@@ -796,6 +841,14 @@ exports.disburseExpense = asyncHandler(async (req, res) => {
 // @route DELETE /api/expenses/delete/:id
 // @access Private
 exports.softDeleteExpense = asyncHandler(async (req, res) => {
+    // FIX: validate ObjectId
+    if (!mongoose.Types.ObjectId.isValid(req.params.id)) {
+        return res.status(400).json({
+            responseCode: "24",
+            responseMessage: 'Invalid expense ID'
+        });
+    }
+
     const expense = await Expense.findById(req.params.id);
 
     if (!expense) {
@@ -815,15 +868,18 @@ exports.softDeleteExpense = asyncHandler(async (req, res) => {
         { status: 'deleted', updatedBy: req.user._id }
     );
 
+    // FIX: null-guard on user before audit log
     const user = await User.findById(req.user._id);
-    await logAction(
-        req.user._id,
-        user.name || `${user.firstname} ${user.lastname}`,
-        'deleted_expense',
-        "Expense Management",
-        `Deleted expense ${expense.description} by ${user.email}`,
-        req.body.ip || req.ip
-    );
+    if (user) {
+        await logAction(
+            req.user._id,
+            user.name || `${user.firstname} ${user.lastname}`,
+            'deleted_expense',
+            "Expense Management",
+            `Deleted expense ${expense.description} by ${user.email}`,
+            req.body.ip || req.ip
+        );
+    }
 
     res.status(200).json({
         responseCode: "00",
@@ -850,11 +906,12 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
         status: { $ne: 'deleted' }
     };
 
-    // Add date filters based on report type
     const currentYear = year || new Date().getFullYear();
 
+    // FIX: moved const declarations out of switch cases to avoid block-scope issues
+    // Each case now uses its own block scope with {}
     switch (reportType) {
-        case 'monthly':
+        case 'monthly': {
             if (!year || !month) {
                 return res.status(400).json({
                     responseCode: "24",
@@ -867,8 +924,9 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
                 $lte: new Date(year, monthIndex + 1, 0, 23, 59, 59)
             };
             break;
+        }
 
-        case 'quarterly':
+        case 'quarterly': {
             if (!year || !quarter) {
                 return res.status(400).json({
                     responseCode: "24",
@@ -881,14 +939,21 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
                 'Q3': [6, 8],
                 'Q4': [9, 11]
             };
+            if (!quarterMonths[quarter]) {
+                return res.status(400).json({
+                    responseCode: "24",
+                    responseMessage: "Invalid quarter. Must be Q1, Q2, Q3, or Q4"
+                });
+            }
             const [startMonth, endMonth] = quarterMonths[quarter];
             query.date = {
                 $gte: new Date(year, startMonth, 1),
                 $lte: new Date(year, endMonth + 1, 0, 23, 59, 59)
             };
             break;
+        }
 
-        case 'yearly':
+        case 'yearly': {
             if (!year) {
                 return res.status(400).json({
                     responseCode: "24",
@@ -900,8 +965,9 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
                 $lte: new Date(year, 11, 31, 23, 59, 59)
             };
             break;
+        }
 
-        case 'custom':
+        case 'custom': {
             if (!startDate || !endDate) {
                 return res.status(400).json({
                     responseCode: "24",
@@ -913,6 +979,7 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
                 $lte: new Date(endDate)
             };
             break;
+        }
 
         default:
             break;
@@ -920,7 +987,6 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
 
     const expenses = await Expense.find(query).sort({ date: 1 }).lean();
 
-    // Calculate totals
     const totals = expenses.reduce((acc, expense) => {
         acc.totalTransAmount += expense.amount || 0;
         acc.totalWHT += expense.whtAmount || 0;
@@ -934,7 +1000,6 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
         totalAmountDue: 0
     });
 
-    // Round totals
     totals.totalTransAmount = parseFloat(totals.totalTransAmount.toFixed(2));
     totals.totalWHT = parseFloat(totals.totalWHT.toFixed(2));
     totals.totalVAT = parseFloat(totals.totalVAT.toFixed(2));
@@ -943,7 +1008,6 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
     const months = ['January', 'February', 'March', 'April', 'May', 'June',
         'July', 'August', 'September', 'October', 'November', 'December'];
 
-    // Format records for tax returns template
     const formattedRecords = expenses.map((expense, index) => {
         const expenseDate = new Date(expense.date);
         return {
@@ -967,19 +1031,21 @@ exports.getExpenseTaxReturns = asyncHandler(async (req, res) => {
 
     // Format period string
     let period = '';
+    // FIX: moved const declarations into blocks for switch cases
     switch (reportType) {
         case 'monthly':
             period = `${month} ${year}`;
             break;
-        case 'quarterly':
+        case 'quarterly': {
             const quarterLabels = {
                 'Q1': 'January - March',
                 'Q2': 'April - June',
                 'Q3': 'July - September',
                 'Q4': 'October - December'
             };
-            period = `${quarterLabels[quarter]} ${year}`;
+            period = `${quarterLabels[quarter] || quarter} ${year}`;
             break;
+        }
         case 'yearly':
             period = `Year ${year}`;
             break;
