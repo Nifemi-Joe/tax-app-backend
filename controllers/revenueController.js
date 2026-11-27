@@ -431,10 +431,14 @@ exports.createInvoice = asyncHandler(async (req, res) => {
     let cbnratedate = new Date(invoiceData.cbnratedate);
     invoiceData.cbnratedate = cbnratedate;
 
-    // Set due date (14 days after transaction date)
-    let newDate = new Date(transactionDate);
-    newDate.setDate(newDate.getDate() + 14);
-    invoiceData.transactionDueDate = newDate;
+    // Set due date — use the value sent from the frontend if present, else default to +14 days
+    if (req.body.transactionDueDate) {
+        invoiceData.transactionDueDate = new Date(req.body.transactionDueDate);
+    } else {
+        let newDate = new Date(transactionDate);
+        newDate.setDate(newDate.getDate() + 14);
+        invoiceData.transactionDueDate = newDate;
+    }
 
     // Set created by
     invoiceData.createdBy = req.user._id;
